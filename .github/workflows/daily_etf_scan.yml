@@ -1,0 +1,45 @@
+name: Escáner Diario ETFs Apalancados
+
+on:
+  schedule:
+    # 21:15 UTC = 15:15 CDMX (Lunes a Viernes al cierre de NY)
+    - cron: "15 21 * * 1-5"
+  workflow_dispatch: # Permite ejecutarlo manualmente cuando quieras
+
+permissions:
+  contents: write
+
+jobs:
+  run-scan:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Clonar repositorio
+        uses: actions/checkout@v4
+
+      - name: Configurar Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Instalar dependencias
+        run: pip install -r requirements.txt
+
+      - name: Actualizar estadísticas de Backtest (si aún no existen)
+        run: |
+          if [ ! -f data/backtest_stats.json ]; then
+            python backtest.py
+          fi
+
+      - name: Ejecutar Escáner y Enviar Alerta Telegram
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: python scanner.py
+
+      - name: Guardar memoria diaria de opciones y backtest
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add data/
+          git diff --staged --quiet || git commit -m "Actualizar estado de opciones y backtest"
+          git push
