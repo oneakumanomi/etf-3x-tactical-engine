@@ -1,0 +1,84 @@
+import json
+import os
+from indicators import fetch_ohlcv, compute_indicators
+
+PAIRS = {
+    "SOXX": {"bull": "SOXL", "bear": "SOXS"},
+    "QQQ": {"bull": "TQQQ", "bear": "SQQQ"},
+}
+
+
+def run_backtest():
+    os.makedirs("data", exist_ok=True)
+    results = {}
+
+    for base, etfs in PAIRS.items():
+        df_base = compute_indicators(fetch_ohlcv(base, period="5y"))
+        df_bull = compute_indicators(fetch_ohlcv(etfs["bull"], period="5y"))
+        df_bear = compute_indicators(fetch_ohlcv(etfs["bear"], period="5y"))
+
+        common_idx = df_base.index.intersection(df_bull.index).intersection(df_bear.index)
+        b = df_base.loc[common_idx].copy()
+        bull = df_bull.loc[common_idx].copy()
+        bear = df_bear.loc[common_idx].copy()
+
+        # Retorno máximo en los siguientes 3 días hábiles en el ETF alcista 3x
+        fwd_max_3d = (
+            bull["Close"].shift(-3).rolling(3).max() / bull["Close"] - 1
+        )
+        # Retorno a 3 días del ETF inverso 3x
+        bear_3d = bear["Close"].shift(-3) / bear["Close"] - 1
+
+        # Régimen 1: Caída por Ruptura (pierde SMA50 o soporte 20d con volumen alto y RSI > 32)
+        cond_breakdown = (
+            (b["Ret1D"] < -0.015)
+            & (bull["RVOL"] >= 1.5)
+            & ((b["Close"] < b["SMA50"]) | (b["Close"] < b["Sup20"]))
+            & (b["RSI"] >= 32)
+        )
+
+        # Régimen 2: Caída por Agotamiento (sobreventa RSI < 32, divergencia alcista o toque a SMA200)
+        cond_exhaustion = (
+            (b["Ret1D"] < -0.015)
+            & (bull["RVOL"] >= 1.5)
+            & ((b["RSI"] < 32) | b["Bull_Div"] | (b["Low"] <= b["SMA200"] * 1.01))
+        )
+
+        # Régimen 3: Ruptura Alcista con RVOL
+        cond_bull_breakout = (
+            (b["Ret1D"] > 0.015)
+            & (bull["RVOL"] >= 1.5)
+            & (b["Close"] > b["SMA50"])
+            & (b["CMF"] > 0)
+        )
+
+        def summarize(mask, series_ret, threshold=0.02):
+            valid = mask & series_ret.notna()
+            total = int(valid.sum())
+            if total == 0:
+                return {"samples": 0, "prob_pct": 50.0, "avg_move_pct": 0.0}
+            wins = int((series_ret[valid] >= threshold).sum())
+            avg_move = float(series_ret[valid].mean() * 100)
+            return {
+                "samples": total,
+                "wins": wins,
+                "prob_pct": round((wins / total) * 100, 1),
+                "avg_move_pct": round(avg_move, 2),
+            }
+
+        results[base] = {
+            "breakdown_bounce": summarize(cond_breakdown, fwd_max_3d, threshold=0.02),
+            "breakdown_bear_continuation": summarize(cond_breakdown, bear_3d, threshold=0.03),
+            "exhaustion_bounce": summarize(cond_exhaustion, fwd_max_3d, threshold=0.03),
+            "bull_continuation": summarize(cond_bull_breakout, fwd_max_3d, threshold=0.03),
+        }
+
+    with open("data/backtest_stats.json", "w", encoding="utf-8") as f:
+        json.dump(results, f, indent=2)
+
+    print("Backtest completado y guardado en data/backtest_stats.json:")
+    print(json.dumps(results, indent=2))
+
+
+if __name__ == "__main__":
+    run_backtest()
