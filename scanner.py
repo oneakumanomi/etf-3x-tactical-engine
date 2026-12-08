@@ -18,9 +18,11 @@ BACKTEST_STATS_FILE = "data/backtest_stats.json"
 
 
 def load_json(path: str) -> dict:
-    if os.path.exists(path):
+    if os.path.exists(path) and os.path.getsize(path) > 0:
         with open(path, "r", encoding="utf-8") as f:
-            return json.load(f)
+            content = f.read().strip()
+            if content:
+                return json.loads(content)
     return {}
 
 
