@@ -116,8 +116,9 @@ def evaluate_pair(base: str, cfg: dict, opt_state: dict, bt_stats: dict) -> tupl
 
     opt_metrics, new_opt_snapshot = analyze_options(base, opt_state.get(base, {}))
 
-    # Filtro maestro: al menos uno de los ETFs debe tener volumen inusual (>= 1.4x)
-    if bull_row["RVOL"] < 1.4 and bear_row["RVOL"] < 1.4:
+    # Filtro maestro (se omite si lo ejecutas manualmente con Run workflow)
+    is_manual = os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch"
+    if not is_manual and bull_row["RVOL"] < 1.4 and bear_row["RVOL"] < 1.4:
         return None, new_opt_snapshot
 
     score = 0
