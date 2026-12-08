@@ -26,7 +26,7 @@ jobs:
 
       - name: Actualizar estadísticas de Backtest (si aún no existen)
         run: |
-          if [ ! -s data/backtest_stats.json ]; then
+          if [ ! -f data/backtest_stats.json ] || [ $(wc -c < data/backtest_stats.json) -lt 20 ]; then
             python backtest.py
           fi
 
